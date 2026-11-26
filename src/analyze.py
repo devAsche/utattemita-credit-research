@@ -68,6 +68,7 @@ def vif(d: pd.DataFrame, cols: list[str]) -> pd.Series:
 def main(base: str = "data", out: str = "results", ref: str = "2026-11-26", min_days: int = 90) -> None:
     base, out = Path(base), Path(out)
     out.mkdir(exist_ok=True)
+    min_days = int(min_days)
     df = load(base, date.fromisoformat(ref))
     df = network_features(base, df)
     d = df[(df["days"] >= min_days) & (df["view_count"] > 0) & df["channel_follower_count"].notna()].copy()

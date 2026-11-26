@@ -32,10 +32,11 @@ ROLE_PATTERNS: dict[str, list[str]] = {
 PRODUCTION_ROLES = ["mix", "illust", "movie", "design", "inst", "chorus", "recording"]
 
 SEP = r"[\s　]*[:：/／\-－–—=＝|｜>＞»→⇒]+[\s　]*"
-PREFIX = r"^[\s　\W_]{0,6}"  # 行頭の絵文字・記号・◆など
+DECO = r"[^A-Za-z\u3040-\u30ff\u4e00-\u9fff\uff66-\uff9f]"
+PREFIX = r"^" + DECO + r"{0,8}"  # 行頭の絵文字・記号・◆など
 
 ROLE_RES = {
-    role: re.compile(PREFIX + r"(?:" + "|".join(pats) + r")" + r"(?:\s*(?:&|＆|and|・|/)\s*[a-z]+)?" + SEP + r"(?P<rest>.*)$", re.I)
+    role: re.compile(PREFIX + r"(?<![a-z])(?:" + "|".join(pats) + r")(?![a-z])" + r"(?:\s*(?:&|＆|and|・|/)\s*[a-z]+)?" + r"(?:" + SEP + r"(?P<rest>.*)|" + DECO + r"*)$", re.I)
     for role, pats in ROLE_PATTERNS.items()
 }
 HANDLE_RE = re.compile(r"@([A-Za-z0-9_.\-]{2,40})")
@@ -67,7 +68,7 @@ def parse_description(desc: str) -> dict:
             m = rx.match(line)
             if not m:
                 continue
-            rest = m.group("rest").strip()
+            rest = (m.group("rest") or "").strip()
             ids = [h.lower() for h in HANDLE_RE.findall(rest)] + [u.lower() for u in URL_RE.findall(rest)]
             # 名前が空でURLが次の行にあるケース
             if not ids and len(re.sub(r"\W", "", rest)) < 2 and i + 1 < len(lines):
@@ -82,7 +83,12 @@ def parse_description(desc: str) -> dict:
                         roles[role].append(p)
             break  # 1行1役割
     low = norm(desc).lower()
-    tools = {cat: sorted({t.strip() for t in kws if t in low}) for cat, kws in TOOLS.items()}
+    def hit(t: str) -> bool:
+        t = t.strip()
+        if t.isascii():
+            return re.search(r"(?<![a-z0-9])" + re.escape(t) + r"(?![a-z0-9])", low) is not None
+        return t in low
+    tools = {cat: sorted({t.strip() for t in kws if hit(t)}) for cat, kws in TOOLS.items()}
     return {"roles": roles, "tools": tools}
 
 
