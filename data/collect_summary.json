@@ -1,0 +1,32 @@
+{
+  "per_song": {
+    "KING": {
+      "search_hits": 400,
+      "filtered": 189,
+      "fetched": 189
+    },
+    "ヴァンパイア": {
+      "search_hits": 400,
+      "filtered": 299,
+      "fetched": 299
+    },
+    "命に嫌われている": {
+      "search_hits": 400,
+      "filtered": 204,
+      "fetched": 203
+    },
+    "シャルル": {
+      "search_hits": 400,
+      "filtered": 225,
+      "fetched": 225
+    },
+    "アイドル": {
+      "search_hits": 400,
+      "filtered": 158,
+      "fetched": 158
+    }
+  },
+  "total_fetched": 1074,
+  "errors": 1,
+  "elapsed_sec_this_run": 6557
+}
