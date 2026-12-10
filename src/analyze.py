@@ -27,6 +27,12 @@ def load(base: Path, ref: date) -> pd.DataFrame:
     df["upload"] = pd.to_datetime(df["upload_date"].astype(str), format="%Y%m%d", errors="coerce")
     df["days"] = (pd.Timestamp(ref) - df["upload"]).dt.days
     df["short"] = (df["duration"] <= 60).astype(int)
+    ex = base / "exclusion.csv"
+    if ex.exists():
+        e = pd.read_csv(ex)
+        df = df.merge(e[["id", "reason"]], on="id", how="left")
+    else:
+        df["reason"] = np.nan
     return df
 
 
@@ -71,6 +77,8 @@ def main(base: str = "data", out: str = "results", ref: str = "2026-11-26", min_
     min_days = int(min_days)
     df = load(base, date.fromisoformat(ref))
     df = network_features(base, df)
+    n_excl = int(df["reason"].notna().sum())
+    df = df[df["reason"].isna()]
     d = df[(df["days"] >= min_days) & (df["view_count"] > 0) & df["channel_follower_count"].notna()].copy()
     d["log_views"] = np.log(d["view_count"])
     d["log_subs"] = np.log1p(d["channel_follower_count"])
@@ -79,15 +87,17 @@ def main(base: str = "data", out: str = "results", ref: str = "2026-11-26", min_
     d["log_deg"] = np.log1p(d["staff_deg_max"])
 
     base_f = "log_views ~ log_subs + log_days + log_dur + short + C(song)"
-    cand = ["n_staff", "has_mix", "has_illust", "has_movie", "has_inst", "n_vocal"]
+    cand = ["n_external", "has_mix", "has_illust", "has_movie", "has_inst", "n_vocal"]
     cand = [c for c in cand if d[c].nunique() > 1]  # 全動画で同じ値の変数は除く
     credit_terms = " + ".join(cand)
     models = {
         "M1_基本": base_f,
-        "M2_+クレジット": f"{base_f} + {credit_terms}",
-        "M3_+ネットワーク": f"{base_f} + {credit_terms} + log_deg",
+        "M2a_+クレジット有無": f"{base_f} + has_credit",
+        "M2b_+外部スタッフ数": f"{base_f} + n_external + n_vocal",
+        "M2c_+役割別": f"{base_f} + {credit_terms.replace('n_external + ', '')}",
+        "M3_+ネットワーク": f"{base_f} + n_external + n_vocal + log_deg",
     }
-    lines = [f"対象: {len(d)}本（公開{min_days}日以上・登録者数あり）/ 取得 {len(df)}本",
+    lines = [f"対象: {len(d)}本（公開{min_days}日以上・登録者数あり）/ 除外後 {len(df)}本（除外 {n_excl}本）",
              f"ネットワーク: ノード{df.attrs.get('graph', (0, 0))[0]} エッジ{df.attrs.get('graph', (0, 0))[1]}", ""]
     rows = []
     for name, f in models.items():
@@ -99,6 +109,24 @@ def main(base: str = "data", out: str = "results", ref: str = "2026-11-26", min_
         lines.append(tab.round(4).to_string())
         lines.append("")
         tab.to_csv(out / f"coef_{name}.csv", encoding="utf-8-sig")
+    # 登録者数の規模別に、クレジット有無の効果を見る
+    lines.append("## 登録者数の規模別（クレジット有無の係数）")
+    d["subs_band"] = pd.cut(d["channel_follower_count"], [-1, 1e4, 1e5, 1e6, 1e12], labels=["1万未満", "1万〜10万", "10万〜100万", "100万以上"])
+    band_rows = []
+    for b, g in d.groupby("subs_band", observed=True):
+        rate = g["has_credit"].mean()
+        try:
+            m = smf.ols("log_views ~ log_subs + log_days + log_dur + short + C(song) + has_credit", data=g).fit(cov_type="HC3")
+            coef, p = m.params["has_credit"], m.pvalues["has_credit"]
+        except Exception:
+            coef, p = float("nan"), float("nan")
+        med = g.groupby("has_credit")["view_count"].median().to_dict()
+        band_rows.append({"band": str(b), "n": len(g), "credit_rate": rate, "coef_has_credit": coef, "p": p,
+                          "median_views_no": med.get(0), "median_views_yes": med.get(1)})
+    bt = pd.DataFrame(band_rows)
+    bt.to_csv(out / "by_subs_band.csv", index=False, encoding="utf-8-sig")
+    lines.append(bt.round(3).to_string(index=False))
+    lines.append("")
     cols = [c for c in ["log_subs", "log_days", "log_dur", "short"] + cand + ["log_deg"] if d[c].nunique() > 1]
     lines.append("## VIF")
     lines.append(vif(d, cols).round(2).to_string())

@@ -18,29 +18,46 @@ import unicodedata
 from pathlib import Path
 
 ROLE_PATTERNS: dict[str, list[str]] = {
-    "vocal": [r"vocal", r"vo\.?", r"歌", r"うた", r"singer", r"sing"],
-    "mix": [r"mix(?:ing)?", r"mastering", r"ミックス", r"ミキシング", r"マスタリング", r"mix\s*&\s*mastering", r"ma"],
-    "illust": [r"illust(?:ration)?", r"イラスト", r"絵", r"art(?:work)?", r"picture", r"pic"],
-    "movie": [r"movie", r"video", r"mv", r"動画", r"映像", r"edit(?:ing)?", r"編集", r"animation", r"motion"],
-    "design": [r"design", r"logo", r"ロゴ", r"デザイン", r"typography", r"lyric\s*motion", r"文字"],
-    "inst": [r"inst(?:rumental)?", r"off\s*vocal", r"音源", r"arrange(?:ment)?", r"編曲", r"アレンジ", r"track", r"karaoke"],
+    "vocal": [r"vocals?", r"vo", r"歌唱?", r"うた", r"singer", r"sing(?:ing)?", r"cover(?:ed)?\s*by"],
+    "mix": [r"mix(?:ing|ed|er)?", r"mastering", r"ミックス", r"ミキシング", r"マスタリング", r"mix\s*engineer"],
+    "illust": [r"illust(?:ration|rator)?", r"イラスト", r"絵", r"art(?:work|ist)?", r"picture", r"pic", r"一枚絵"],
+    "movie": [r"movie", r"video", r"mv", r"pv", r"動画", r"映像", r"edit(?:ing|or)?", r"編集", r"animation", r"animator", r"motion", r"encode"],
+    "design": [r"design", r"logo", r"ロゴ", r"デザイン", r"typography", r"lyric\s*motion", r"文字", r"字幕"],
+    "inst": [r"inst(?:rumental)?", r"off\s*vocal", r"音源", r"arrange(?:ment|r)?", r"編曲", r"アレンジ", r"track", r"karaoke", r"guitar", r"ギター", r"piano", r"ピアノ", r"bass", r"ベース", r"drums?", r"ドラム"],
     "chorus": [r"chorus", r"コーラス", r"harmony", r"ハモリ"],
     "recording": [r"rec(?:ording)?", r"録音", r"レコーディング", r"engineer"],
-    "original": [r"original", r"原曲", r"本家", r"music", r"lyrics", r"作詞", r"作曲", r"作詞作曲", r"song", r"compose[rd]?", r"楽曲"],
+    "original": [r"original(?:ly)?(?:\s*(?:by|song|music))?", r"原曲", r"本家(?:様)?", r"music", r"lyrics?", r"作詞", r"作曲", r"作詞作曲", r"song", r"compose[rd]?", r"楽曲"],
 }
 # 制作体制として数える役割（原曲側のクレジットは除く）
 PRODUCTION_ROLES = ["mix", "illust", "movie", "design", "inst", "chorus", "recording"]
 
-SEP = r"[\s　]*[:：/／\-－–—=＝|｜>＞»→⇒]+[\s　]*"
-DECO = r"[^A-Za-z\u3040-\u30ff\u4e00-\u9fff\uff66-\uff9f]"
-PREFIX = r"^" + DECO + r"{0,8}"  # 行頭の絵文字・記号・◆など
-
-ROLE_RES = {
-    role: re.compile(PREFIX + r"(?<![a-z])(?:" + "|".join(pats) + r")(?![a-z])" + r"(?:\s*(?:&|＆|and|・|/)\s*[a-z]+)?" + r"(?:" + SEP + r"(?P<rest>.*)|" + DECO + r"*)$", re.I)
-    for role, pats in ROLE_PATTERNS.items()
-}
+DECO = r"[^A-Za-z0-9぀-ヿ一-鿿ｦ-ﾟ]"
+OPEN = r"[\[【「『(（<〈《〔]"
+CLOSE = r"[\]】」』)）>〉》〕]"
+SEP = r"[\s　]*(?:[:：/／\-－–—=＝|｜>＞»→⇒\*＊~〜]+|\s+by\s+)[\s　]*"
+CONN = r"(?:\s*(?:&|＆|\+|＋|・|/|／|,|、|と|×)\s*|\s+(?:and|x)\s+)"
+_ROLE_TO_RE = {role: re.compile(r"^(?:" + "|".join(p) + r")$", re.I) for role, p in ROLE_PATTERNS.items()}
+ROLEWORD = r"(?:" + "|".join(p for ps in ROLE_PATTERNS.values() for p in ps) + r")"
+LABEL_RE = re.compile(
+    r"^" + DECO + r"{0,10}(?:" + OPEN + r"\s*)?(?P<labels>(?<![a-z])" + ROLEWORD + r"(?![a-z])(?:" + CONN + ROLEWORD + r"(?![a-z]))*)"
+    + r"\s*(?:様|担当|さん)?\s*(?:" + CLOSE + r")?(?:" + SEP + r"(?P<rest>.*)|(?P<rest2>(?<=[\]】」』)）>〉》〕])\s*[^:：].*)|" + DECO + r"*)$",
+    re.I,
+)
 HANDLE_RE = re.compile(r"@([A-Za-z0-9_.\-]{2,40})")
 URL_RE = re.compile(r"https?://(?:www\.|m\.)?(?:x\.com/|twitter\.com/|youtube\.com/(?:@|channel/|c/|user/)?|instagram\.com/|tiktok\.com/@?|nicovideo\.jp/user/|piapro\.jp/(?:my_page/\?view=profile&pid=)?|pixiv\.net/(?:users/)?|skeb\.jp/@?|soundcloud\.com/|bsky\.app/profile/)([^\s/?#)）」]+)", re.I)
+
+
+def classify_labels(text: str) -> list[str]:
+    toks = [t for t in re.split(CONN, text, flags=re.I) if t.strip()]
+    roles = []
+    for t in toks:
+        t = t.strip()
+        for role, rx in _ROLE_TO_RE.items():
+            if rx.match(t):
+                if role not in roles:
+                    roles.append(role)
+                break
+    return roles
 
 TOOLS: dict[str, list[str]] = {
     # DAW
@@ -58,31 +75,51 @@ def norm(s: str) -> str:
     return unicodedata.normalize("NFKC", s or "")
 
 
+def _people(text: str) -> list[str]:
+    ids = [h.lower() for h in HANDLE_RE.findall(text)] + [u.lower() for u in URL_RE.findall(text)]
+    if ids:
+        return list(dict.fromkeys(ids))
+    name = re.split(r"\s*(?:https?://|@|\(|（)", text)[0].strip(" 　・、,()（）[]【】「」*")
+    name = re.sub(r"\s*(?:様|さん|くん|氏)$", "", name)
+    if name and len(name) <= 40 and not re.match(r"^(?:twitter|x|youtube|instagram|tiktok)\b", name, re.I):
+        return [name.lower()]
+    return []
+
+
 def parse_description(desc: str) -> dict:
     lines = [l.strip() for l in norm(desc).splitlines()]
     roles: dict[str, list[str]] = {}
     for i, line in enumerate(lines):
         if not line or len(line) > 120:
             continue
-        for role, rx in ROLE_RES.items():
-            m = rx.match(line)
-            if not m:
-                continue
-            rest = (m.group("rest") or "").strip()
-            ids = [h.lower() for h in HANDLE_RE.findall(rest)] + [u.lower() for u in URL_RE.findall(rest)]
-            # 名前が空でURLが次の行にあるケース
-            if not ids and len(re.sub(r"\W", "", rest)) < 2 and i + 1 < len(lines):
-                nxt = lines[i + 1]
-                ids = [h.lower() for h in HANDLE_RE.findall(nxt)] + [u.lower() for u in URL_RE.findall(nxt)]
-            name = re.split(r"\s*(?:https?://|@)", rest)[0].strip(" 　・、,()（）[]【】「」")
-            people = ids or ([name.lower()] if name else [])
+        m = LABEL_RE.match(line)
+        if not m:
+            continue
+        rs = classify_labels(m.group("labels"))
+        if not rs:
+            continue
+        rest = (m.group("rest") or m.group("rest2") or "").strip()
+        people = _people(rest) if len(re.sub(r"\W", "", rest)) >= 1 else []
+        j = i + 1
+        while not people and j < len(lines) and j <= i + 3:
+            nxt = lines[j]
+            if nxt and LABEL_RE.match(nxt) and classify_labels(LABEL_RE.match(nxt).group("labels")):
+                break
+            if nxt and not re.fullmatch(DECO + "+", nxt):
+                people = _people(nxt)
+            j += 1
+        if rs == ["vocal"] and rest and len(people) <= 1 and not HANDLE_RE.search(rest) and not URL_RE.search(rest):
+            parts = [x for x in re.split(r"\s*(?:×|&|＆|、|,|\s/\s|\sand\s)\s*", rest) if x.strip()]
+            if len(parts) >= 2:
+                people = list(dict.fromkeys(q for x in parts for q in _people(x)))
+        for r in rs:
             if people:
-                roles.setdefault(role, [])
+                roles.setdefault(r, [])
                 for p in people:
-                    if p not in roles[role]:
-                        roles[role].append(p)
-            break  # 1行1役割
+                    if p not in roles[r]:
+                        roles[r].append(p)
     low = norm(desc).lower()
+
     def hit(t: str) -> bool:
         t = t.strip()
         if t.isascii():
@@ -107,6 +144,7 @@ def main(inp: str = "data/covers_raw.jsonl", out_dir: str = "data") -> None:
                 "has_credit": int(any(prod.values())),
                 "n_roles": sum(1 for x in prod.values() if x),
                 "n_staff": len(staff),
+                "n_external": len(staff - set(roles.get("vocal", []))),
                 **{f"has_{k}": int(bool(prod[k])) for k in PRODUCTION_ROLES},
                 "n_vocal": len(roles.get("vocal", [])),
                 "has_original_credit": int(bool(roles.get("original"))),
