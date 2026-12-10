@@ -34,7 +34,7 @@ PRODUCTION_ROLES = ["mix", "illust", "movie", "design", "inst", "chorus", "recor
 DECO = r"[^A-Za-z0-9぀-ヿ一-鿿ｦ-ﾟ]"
 OPEN = r"[\[【「『(（<〈《〔]"
 CLOSE = r"[\]】」』)）>〉》〕]"
-SEP = r"[\s　]*(?:[:：/／\-－–—=＝|｜>＞»→⇒\*＊~〜]+|\s+by\s+)[\s　]*"
+SEP = r"(?:[\s　]*(?:[:：/／\-－–—=＝|｜>＞»→⇒\*＊~〜]+|\s+by\s+)[\s　]*|(?:[\s　]|[^A-Za-z0-9\u3040-\u30ff\u4e00-\u9fff\uff66-\uff9f&＆+＋・、,])+)"
 CONN = r"(?:\s*(?:&|＆|\+|＋|・|/|／|,|、|と|×)\s*|\s+(?:and|x)\s+)"
 _ROLE_TO_RE = {role: re.compile(r"^(?:" + "|".join(p) + r")$", re.I) for role, p in ROLE_PATTERNS.items()}
 ROLEWORD = r"(?:" + "|".join(p for ps in ROLE_PATTERNS.values() for p in ps) + r")"
@@ -96,6 +96,10 @@ def parse_description(desc: str) -> dict:
         if not m:
             continue
         rs = classify_labels(m.group("labels"))
+        if "original" in rs:  # 「作詞・作曲・編曲」は原曲側のクレジット
+            rs = [r for r in rs if r not in ("inst", "vocal")]
+        if line.lstrip().startswith(("#", "＃")):  # ハッシュタグ行は除く
+            continue
         if not rs:
             continue
         rest = (m.group("rest") or m.group("rest2") or "").strip()
